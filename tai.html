@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Photo Puzzle Game</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background: #f9f3ff;
+            margin: 0;
+            padding: 0;
+        }
+        h2 { color: #ff69b4; margin-top: 20px; }
+        #info { font-size: 18px; color: #ff1493; margin-bottom: 10px; }
+        #puzzle-container {
+            width: 360px;
+            height: 360px;
+            margin: 20px auto;
+            position: relative;
+            border: 3px solid #ff69b4;
+        }
+        .tile {
+            width: 120px;
+            height: 120px;
+            background-size: 360px 360px;
+            position: absolute;
+            border: 1px solid #ff69b4;
+            cursor: pointer;
+            transition: top 0.25s ease, left 0.25s ease;
+        }
+        .tile.movable:hover {
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            transform: scale(1.05);
+        }
+        .empty { background: none; border: 2px dashed #ff69b4; }
+        #overlay {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.8);
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font-size: 28px; flex-direction: column; display: none; z-index:10;
+        }
+        #shuffleBtn {
+            padding: 12px 24px; background: #32CD32; color: white;
+            border: none; border-radius: 5px; cursor: pointer; margin-top: 15px;
+            font-size: 16px;
+        }
+        #shuffleBtn:hover { background: #20B020; }
+        #timer { font-size: 20px; margin:10px 0; color:#ff1493; }
+        input[type="file"] { margin-top: 15px; }
+        @media(max-width:500px){
+            #puzzle-container { width: 250px; height: 250px; }
+            .tile { width: 83px; height: 83px; background-size: 250px 250px; }
+        }
+    </style>
+</head>
+<body>
+
+<h2>Solve the Photo Puzzle in 60 seconds!</h2>
+
+<div id="info">
+    Moves: <span id="moves">0</span> | Best Time: <span id="bestTime">--</span>s
+</div>
+<p id="timer">Time Left: 60s</p>
+
+<input type="file" id="photoInput" accept="image/*">
+
+<div id="puzzle-container"></div>
+
+<button id="shuffleBtn" onclick="restartGame()">Shuffle / Restart</button>
+
+<div id="overlay">
+    🎉 You Solved the Puzzle! 🎉
+    <p id="finalInfo"></p>
+    <button onclick="restartGame()">Restart</button>
+</div>
+
+<audio id="moveSound" src="move.mp3"></audio>
+<audio id="winSound" src="win.mp3"></audio>
+
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+<script>
+let imageSrc = '../image/sweet.jpg'; // default image
+const size = 120; // updated tile size
+const rows = 3, cols = 3;
+const puzzleContainer = document.getElementById('puzzle-container');
+let emptyPos = {row:2,col:2};
+let moves = 0, timeLeft = 60;
+let timerInterval;
+const tiles = [];
+const moveSound = document.getElementById('moveSound');
+const winSound = document.getElementById('winSound');
+const timerEl = document.getElementById('timer');
+
+// Upload photo
+document.getElementById('photoInput').addEventListener('change', function(e){
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = function(event){
+        imageSrc = event.target.result;
+        tiles.forEach(t => t.style.backgroundImage = `url(${imageSrc})`);
+    }
+    reader.readAsDataURL(file);
+});
+
+// Create tiles
+function createTiles(){
+    puzzleContainer.innerHTML = '';
+    tiles.length = 0;
+    for(let i=0;i<rows;i++){
+        for(let j=0;j<cols;j++){
+            if(i===emptyPos.row && j===emptyPos.col) continue;
+            const tile = document.createElement('div');
+            tile.classList.add('tile');
+            tile.style.backgroundImage = `url(${imageSrc})`;
+            tile.style.backgroundPosition = `-${j*size}px -${i*size}px`;
+            tile.dataset.row = i;
+            tile.dataset.col = j;
+            updateTilePos(tile);
+            tile.addEventListener('click', ()=>{tryMove(tile)});
+            puzzleContainer.appendChild(tile);
+            tiles.push(tile);
+        }
+    }
+}
+
+// Tile helpers
+function updateTilePos(tile){
+    tile.style.top = tile.dataset.row*size + 'px';
+    tile.style.left = tile.dataset.col*size + 'px';
+}
+
+function isMovable(tile){
+    const r = parseInt(tile.dataset.row);
+    const c = parseInt(tile.dataset.col);
+    return (Math.abs(r-emptyPos.row)+Math.abs(c-emptyPos.col)===1);
+}
+
+function highlightMovable(){
+    tiles.forEach(tile=>{
+        if(isMovable(tile)) tile.classList.add('movable');
+        else tile.classList.remove('movable');
+    });
+}
+
+function tryMove(tile){
+    if(!isMovable(tile)) return;
+    const r = parseInt(tile.dataset.row);
+    const c = parseInt(tile.dataset.col);
+    [tile.dataset.row, emptyPos.row] = [emptyPos.row, tile.dataset.row];
+    [tile.dataset.col, emptyPos.col] = [emptyPos.col, tile.dataset.col];
+    updateTilePos(tile);
+    moves++;
+    document.getElementById('moves').innerText = moves;
+    moveSound.play();
+    highlightMovable();
+    checkWin();
+}
+
+function shuffle(){
+    for(let i=0;i<200;i++){
+        const movable = tiles.filter(isMovable);
+        const tile = movable[Math.floor(Math.random()*movable.length)];
+        tryMove(tile);
+    }
+}
+
+// Check win
+function checkWin(){
+    for(let tile of tiles){
+        const r = parseInt(tile.dataset.row);
+        const c = parseInt(tile.dataset.col);
+        const origRow = Math.floor(tiles.indexOf(tile)/cols);
+        const origCol = tiles.indexOf(tile)%cols;
+        if(r!==origRow || c!==origCol) return;
+    }
+    clearInterval(timerInterval);
+    winSound.play();
+    confetti({ particleCount:150, spread:70, origin:{y:0.6} });
+    let finalTime = 60-timeLeft;
+    let bestTime = localStorage.getItem('bestTime');
+    if(!bestTime || finalTime<bestTime) localStorage.setItem('bestTime',finalTime);
+    document.getElementById('finalInfo').innerText = `Moves: ${moves} | Time: ${finalTime}s`;
+    document.getElementById('overlay').style.display = 'flex';
+    document.getElementById('bestTime').innerText = localStorage.getItem('bestTime');
+}
+
+// Restart
+function restartGame(){
+    moves = 0;
+    timeLeft = 60;
+    emptyPos = {row:2,col:2};
+    document.getElementById('moves').innerText = moves;
+    document.getElementById('overlay').style.display='none';
+    createTiles();
+    shuffle();
+    highlightMovable();
+    clearInterval(timerInterval);
+    startTimer();
+}
+
+// Timer
+function startTimer(){
+    timerEl.style.color = '#ff1493';
+    timerInterval = setInterval(()=>{
+        timeLeft--;
+        timerEl.innerText = `Time Left: ${timeLeft}s`;
+        if(timeLeft<=10) timerEl.style.color = '#FF0000';
+        if(timeLeft<=0){
+            clearInterval(timerInterval);
+            alert('Time is up! Try again.');
+            restartGame();
+        }
+    },1000);
+}
+
+// Initialize
+createTiles();
+shuffle();
+highlightMovable();
+startTimer();
+</script>
+</body>
+</html>
